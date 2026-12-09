@@ -135,3 +135,16 @@ Mesures comparatives, tests et réserves : [[codex-reports/phase-06.2]] et [[val
 `VideoResultsTable` reçoit les vidéos déjà triées par `VideoSearch`. Une seule structure HTML à cinq colonnes présente les résultats. Sous 768 px, les lignes se replient et les libellés des métadonnées sont visibles dans chaque entrée. Les en-têtes natifs restent dans l’arbre d’accessibilité et les outils de formatage existants conservent le jour UTC et la précision des valeurs publiques.
 
 Les liens utilisent les URL fournies par le backend. Un échec de chargement de miniature remplace localement l’image par un texte et conserve le lien. Voir [le rapport de la phase 6.3](codex-reports/phase-06.3.md) pour les mesures et le périmètre de la recette.
+
+## Phase 6.4 — Première implémentation de l’interface globale compacte
+
+Le formulaire aligne le mot-clé et l’action principale à partir de 640 px. Les filtres et le consentement suivent dans l’ordre visuel et dans le DOM. Une fois le consentement donné au clavier, le bouton est accessible en revenant dans le formulaire ou en appuyant sur Entrée depuis le champ mot-clé. Le coût par page est associé aux boutons concernés. Le visuel officiel YouTube conserve ses dimensions.
+
+La synthèse utilise le même `dl` à deux ou quatre colonnes selon la largeur. Les exclusions et les omissions sont indiquées en texte. `DailyAttempts` rapproche le solde du plafond et conserve le libellé de fraîcheur. Le repère de pagination demeure la cible du focus après disparition du bouton de continuation, tant que l’utilisateur n’a pas déplacé son focus. La notice API complète reste visible au-dessus du tableau de phase 6.3. Voir le [rapport de phase 6.4](codex-reports/phase-06.4.md).
+
+
+### Simplification finale après recette utilisateur
+
+L’accueil présente le formulaire, le consentement et une ligne sur le coût par page. Après recherche, la barre de résultats précède directement le tableau. Les composants de synthèse statistique ont été retirés. Les compteurs restent dans le contrat API et les valeurs de quota continuent d’alimenter les gardes de continuation. Les erreurs de requête et les limites applicables restent visibles.
+
+La notice de recherche non exhaustive décrit la région des résultats pour les technologies d’assistance. Elle reste également consultable dans les conditions d’utilisation. Le tri et la continuation gardent leurs descriptions accessibles. Une région de statut annonce le chargement et la disponibilité de la première page sans ajouter de hauteur après une réponse. La deuxième page conserve le mécanisme de focus de la version compacte.

@@ -553,3 +553,33 @@ Suite frontend complète en environnement isolé Next.js 16.4.5 : 112 tests da
 Chromium expose le tableau et ses cinq en-têtes aux largeurs testées. Le parcours clavier et la restauration du focus après continuation ont été contrôlés. La recette utilisateur sur appareil réel et la lecture avec Safari et un lecteur d’écran restent à réaliser. Le protocole, les mesures brutes et les incidents de build sont consignés dans le [rapport de phase 6.3](codex-reports/phase-06.3.md).
 
 Après la première recette visuelle de phase 6.3, les en-têtes ont été raccourcis et une numérotation a été ajoutée dans la cellule vidéo. Les 112 tests frontend, le typecheck et le build Turbopack ont été rejoués avec succès. La recette Chromium simulée a confirmé les positions après tri et continuation, la navigation clavier et l’absence de débordement aux quatre largeurs et au zoom natif à 200 %. La [recette utilisateur des ajustements](codex-reports/phase-06.3.md#ajustements-ux-après-recette-utilisateur) reste à réaliser.
+
+## Phase 6.4 — Interface globale compacte
+
+Les 112 tests frontend et le typecheck passent. Le build Next.js 16.4.5 Webpack de production passe pour la référence et la version compacte. L’échec Turbopack à l’ouverture du port local de compilation CSS était limité à l’environnement Codex. L’utilisateur confirme la réussite du build Next.js 16.4.5 avec Turbopack via Docker Compose sur sa VM Debian. La compilation de production, la vérification TypeScript et la génération des 5 pages statiques ont abouti, avec retour au terminal sans erreur visible.
+
+Avec l’API simulée, à 1440 × 900 et filtres fermés, **deux vidéos entières et une partielle** sont visibles sans défilement après une ou deux pages. La première commence à 701,70 px, soit un gain de 730 px à une page. Aucun débordement horizontal à 320, 375, 768 ou 1440 px, ni au zoom Chromium natif à 200 %. Le parcours clavier couvre les filtres, le consentement, les liens légaux et le focus au retour de la continuation.
+
+Les [mesures, limites et étapes de recette](codex-reports/phase-06.4.md) sont consignées dans le rapport. Recette utilisateur en attente avant commit. Les essais sur Safari et avec un lecteur d’écran restent à effectuer.
+
+### Phase 6.4 — Simplification finale après recette utilisateur
+
+Les KPI et les paragraphes redondants ont été retirés. Le coût par page reste visible. Les limites de quota, les erreurs et les indications de chargement s’affichent lorsqu’elles s’appliquent. La notice de recherche non exhaustive reste associée à la région des résultats et accessible dans les conditions d’utilisation.
+
+**90 tests frontend, typecheck, builds Webpack et Turbopack Next.js 16.4.5 réussis** sur la version finale. Les parcours Chromium simulés sur les deux builds placent la première vidéo à 439,70 px à 1440 × 900, avec cinq vidéos entières et une partielle visibles sans défilement après une ou deux pages. Aucun débordement horizontal à 320, 375, 768 ou 1440 px, ni au zoom natif à 200 %. Safari, lecteur d’écran et recette utilisateur restent à effectuer. [Rapport et mesures détaillées](codex-reports/phase-06.4.md#simplification-finale-après-recette-utilisateur).
+
+### Phase 6.4 — Simplification finale des filtres avancés
+
+Les cinq champs restent disponibles. Les dates utilisent des libellés courts et les précisions utiles sont accessibles par les descriptions des champs. Les 90 tests frontend, le typecheck et le build Turbopack Next.js 16.4.5 passent. Chromium avec API simulée confirme le parcours clavier, le focus après validation invalide et l’absence de débordement à 320, 375, 768 et 1440 px. À 320 px, le groupe ouvert passe de 1 023 à 543 px. [Rapport détaillé](codex-reports/phase-06.4.md#simplification-finale-des-filtres-avancés).
+
+### Phase 6.4 — Attribution, information de tentative et fond noir
+
+Les 90 tests frontend, le typecheck et le build Turbopack Next.js 16.4.5 passent. Chromium avec API simulée confirme le fond noir, l’absence de boîte de rendu pour le texte de tentative, le visuel YouTube focalisable au bas du formulaire, les contrastes des champs et l’absence de débordement à 320, 375, 768 et 1440 px. La première vidéo commence à 407,70 px à 1440 × 900. [Sources officielles, choix d’implantation et résultats](codex-reports/phase-06.4.md#ajustements-finaux--attribution-information-de-tentative-et-fond-noir).
+
+### Phase 6.4 — Bannière néon YouFinder
+
+Les 90 tests frontend, le typecheck et le build Turbopack Next.js 16.4.5 passent. Chromium avec API simulée confirme le ratio du PNG original, le H1 accessible, l’absence de débordement à 320, 375, 768 et 1440 px ainsi qu’au zoom natif à 200 %. À 1440 × 900, l’en-tête mesure 245,33 px et la première vidéo commence à 617,03 px. Trois vidéos entières restent visibles sans défilement après une ou deux pages. [Rapport et mesures](codex-reports/phase-06.4.md#intégration-de-la-bannière-néon-youfinder).
+
+### Phase 6.4 — Clôture documentaire du 9 décembre 2026
+
+L’utilisateur confirme sur sa VM Debian le build de production Next.js 16.4.5 avec Turbopack et la génération de 5 pages statiques, 90 tests Vitest réussis dans 5 fichiers, `npm run typecheck` réussi, `git diff --check` sans erreur et la présence du PNG de bannière. Codex a relu le diff complet et confirmé localement la présence de l’asset et le résultat de `git diff --check HEAD`. Les vérifications Safari, lecteur d’écran et trajet HTTP réel ne sont pas documentées dans ce retour. [Bilan final et périmètre du commit](codex-reports/phase-06.4.md#clôture-documentaire--9-décembre-2026).

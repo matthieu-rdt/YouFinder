@@ -22,7 +22,7 @@ function VideoIdentity({ video, position, externalHint }: { video: Video; positi
         <h3 className="font-semibold leading-snug">
           <a className="underline" href={video.youtube_url} target="_blank" rel="noopener noreferrer" aria-describedby={externalHint}>{title}</a>
         </h3>
-        <p className="mt-1 text-slate-300">
+        <p className="mt-1 text-neutral-300">
           {video.channel_url
             ? <a className="underline" href={video.channel_url} target="_blank" rel="noopener noreferrer"
                 aria-describedby={externalHint}>{video.channel_title ?? "Nom indisponible"}</a>
