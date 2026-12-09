@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isSearchResponse, nextUtcDayStart, type SearchResponse } from "../lib/youtube";
 import { sortVideos, type VideoSortMode } from "../lib/video-sort";
 import { VideoResultsTable } from "./video-results-table";
-import { SearchSummary } from "./search-summary";
 
 export function VideoSearch() {
   const formRef = useRef<HTMLFormElement>(null);
@@ -52,7 +51,6 @@ export function VideoSearch() {
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [balanceStale, setBalanceStale] = useState(false);
   const paginationFocus = useRef(false);
   const paginationButton = useRef<HTMLButtonElement>(null);
   const paginationSummary = useRef<HTMLParagraphElement>(null);
@@ -95,17 +93,14 @@ export function VideoSearch() {
       const response = await fetch(`/api/videos/search?${params}`, { cache: "no-store" });
       const body = await response.json();
       if (!response.ok) {
-        setBalanceStale(true);
         const code = body.error?.code;
         if (append && ["invalid_page_token", "daily_limit_reached", "youtube_quota_exceeded"].includes(code)) {
           setContinuationBlocked(true);
         }
-        setError(`${body.error?.message ?? "La recherche a échoué."} Une tentative peut avoir été consommée ; le solde affiché peut être périmé. Aucune nouvelle tentative automatique.`);
+        setError(`${body.error?.message ?? "La recherche a échoué."} Une tentative peut avoir été consommée ; le solde YouFinder est inconnu. Aucune nouvelle tentative automatique.`);
       } else if (!isSearchResponse(body) || body.page_number !== (append ? 2 : 1)) {
-        setBalanceStale(true);
-        setError("Réponse de recherche invalide. Une tentative peut avoir été consommée.");
+        setError("Réponse de recherche invalide. Une tentative peut avoir été consommée et le solde YouFinder est inconnu.");
       } else {
-        setBalanceStale(false);
         const repeated = append && body.next_page_token === params.get("page_token");
         if (repeated) setError("Jeton de continuation répété : parcours arrêté.");
         pagesLoaded.current = append ? 2 : 1;
@@ -130,8 +125,7 @@ export function VideoSearch() {
         });
       }
     } catch {
-      setBalanceStale(true);
-      setError("Connexion à l’application impossible. Une tentative peut avoir été consommée ; le solde affiché peut être périmé. Aucune nouvelle tentative automatique.");
+      setError("Connexion à l’application impossible. Une tentative peut avoir été consommée ; le solde YouFinder est inconnu. Aucune nouvelle tentative automatique.");
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -190,64 +184,75 @@ export function VideoSearch() {
   // Aucun appel au montage, stockage du formulaire ou rechargement automatique.
   return (
     <section aria-label="Recherche de vidéos YouTube">
-      <form ref={formRef} onSubmit={submit} onInvalidCapture={handleInvalid} onInput={updateCriteriaCount} onChange={updateCriteriaCount} aria-label="Rechercher des vidéos" aria-describedby={error ? "search-error" : undefined} className="panel grid gap-3">
-        <label className="grid gap-2">Mot-clé<input {...fieldError("q")} name="q" aria-describedby="keyword-help" required maxLength={200} autoComplete="off" className="rounded bg-slate-800 p-3" /></label>
-        <p id="keyword-help" className="text-sm text-slate-300">Un mot-clé de 1 à 200 caractères. Aucun appel avant votre recherche.</p>
+      <form ref={formRef} onSubmit={submit} onInvalidCapture={handleInvalid} onInput={updateCriteriaCount} onChange={updateCriteriaCount} aria-label="Rechercher des vidéos" aria-describedby={error ? "search-error" : undefined} className="grid gap-2 rounded-xl border border-neutral-700 p-3">
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <label className="grid min-w-0 gap-1">Mot-clé<input {...fieldError("q")} name="q" aria-describedby="keyword-help" required maxLength={200} autoComplete="off" className="rounded bg-neutral-800 px-3" /></label>
+          <button disabled={loading || !accepted} type="submit" className="primary-button" aria-describedby="search-cost">{loading && !result ? "Recherche en cours…" : "Rechercher sur YouTube"}</button>
+        </div>
+        <span id="keyword-help" className="sr-only">1 à 200 caractères.</span>
+        <span id="search-cost" hidden>Une tentative YouFinder par page demandée, même en cas d’erreur.</span>
         <details ref={filtersRef} className="advanced-filters min-w-0">
-          <summary className="cursor-pointer rounded py-3 font-semibold">Filtres avancés — {criteriaCount} {criteriaCount === 1 ? "critère renseigné" : "critères renseignés"}</summary>
-          <fieldset className="min-w-0 space-y-4 rounded-xl border border-slate-700 p-4 sm:p-5">
+          <summary className="min-h-12 cursor-pointer rounded py-3 text-sm font-semibold">Filtres avancés — {criteriaCount} {criteriaCount === 1 ? "critère renseigné" : "critères renseignés"}</summary>
+          <span id="date-help" hidden>Dates de publication en UTC. Le jour de fin est inclus.</span>
+          <span id="subscriber-notice" hidden>Le filtre utilise le nombre public d’abonnés, arrondi vers le bas par YouTube à trois chiffres significatifs.</span>
+          <span id="duration-notice" hidden>Ce filtre exclut les directs en cours et programmés.</span>
+          <span id="missing-filter-data" hidden>Une vidéo est exclue si cette donnée est indisponible.</span>
+          <fieldset className="min-w-0 space-y-3 rounded-xl border border-neutral-700 p-3">
             <legend className="px-2 font-semibold">Filtres avancés — facultatifs</legend>
-            <p id="date-help" className="text-sm text-slate-300">Publication en UTC : le jour de fin est inclus, quel que soit le fuseau du navigateur.</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-2">Publié à partir du (UTC)<input type="date" aria-describedby="date-help" {...fieldError("after")} name="after" className="rounded bg-slate-800 p-3" /></label>
-              <label className="grid gap-2">Publié jusqu’au (UTC, jour inclus)<input type="date" aria-describedby="date-help" {...fieldError("before")} name="before" className="rounded bg-slate-800 p-3" /></label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-2">Publié à partir du<input type="date" aria-describedby="date-help" {...fieldError("after")} name="after" className="rounded bg-neutral-800 p-3" /></label>
+              <label className="grid gap-2">Publié jusqu’au<input type="date" aria-describedby="date-help" {...fieldError("before")} name="before" className="rounded bg-neutral-800 p-3" /></label>
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <label className="grid gap-2">Vues minimum<input type="number" {...fieldError("min_views")} name="min_views" min="0" step="1" className="rounded bg-slate-800 p-3" /></label>
-              <label className="grid gap-2">Abonnés maximum<input type="number" {...fieldError("max_subscribers")} name="max_subscribers" min="0" step="1" aria-describedby="subscriber-notice" className="rounded bg-slate-800 p-3" /></label>
-              <label className="grid gap-2">Durée minimum (minutes)<input type="number" {...fieldError("min_duration_minutes")} name="min_duration_minutes" min="0" step="1" className="rounded bg-slate-800 p-3" /></label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="grid gap-2">Vues minimum<input type="number" {...fieldError("min_views")} name="min_views" min="0" step="1" aria-describedby="missing-filter-data" className="rounded bg-neutral-800 p-3" /></label>
+              <label className="grid gap-2">Abonnés maximum<input type="number" {...fieldError("max_subscribers")} name="max_subscribers" min="0" step="1" aria-describedby="subscriber-notice missing-filter-data" className="rounded bg-neutral-800 p-3" /></label>
+              <label className="grid gap-2">Durée minimum (minutes)<input type="number" {...fieldError("min_duration_minutes")} name="min_duration_minutes" min="0" step="1" aria-describedby="duration-notice missing-filter-data" className="rounded bg-neutral-800 p-3" /></label>
             </div>
-            <p id="subscriber-notice" className="text-sm text-slate-300">Le filtre abonnés utilise le nombre public arrondi vers le bas à trois chiffres significatifs par YouTube. Il ne garantit pas un plafond sur le nombre exact. Les valeurs masquées ou indisponibles sont exclues lorsque ce filtre est renseigné.</p>
-            <p className="text-sm text-slate-300">Tous les filtres se combinent. Une donnée indisponible est exclue si son filtre est renseigné. Le filtre durée exclut les directs en cours et programmés. Les critères restent renseignés pendant cette session de page.</p>
           </fieldset>
         </details>
-        <p className="text-sm text-slate-300">Les modifications des critères s’appliquent à la prochaine recherche.</p>
-        <label className="flex items-start gap-3 text-sm"><input type="checkbox" name="consent" required checked={accepted} onChange={event => setAccepted(event.target.checked)} className="mt-1" /><span>J’accepte la <a className="underline" href="/confidentialite" target="_blank" rel="noopener noreferrer">politique de confidentialité</a> et les <a className="underline" href="/conditions" target="_blank" rel="noopener noreferrer">conditions d’utilisation</a>, y compris les <a className="underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">conditions YouTube</a>.</span></label>
-        <button disabled={loading || !accepted} type="submit" className="primary-button w-full sm:w-fit">{loading && !result ? "Recherche en cours…" : "Rechercher sur YouTube"}</button>
-        <p className="text-sm text-slate-300">Une tentative du plafond quotidien par page, même en cas d’erreur Google. Aucun appel automatique au chargement ou au rafraîchissement.</p>
-        <p className="text-sm text-slate-300">Deux pages manuelles de 50 identifiants maximum (100 au total). Recherche non exhaustive de YouTube.</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+          <label className="flex items-start gap-3 py-2 min-w-0 flex-1 basis-64 text-sm"><input type="checkbox" name="consent" required checked={accepted} onChange={event => setAccepted(event.target.checked)} className="mt-1" /><span>J’accepte la <a className="underline" href="/confidentialite" target="_blank" rel="noopener noreferrer">politique de confidentialité</a> et les <a className="underline" href="/conditions" target="_blank" rel="noopener noreferrer">conditions d’utilisation</a>, y compris les <a className="underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">conditions YouTube</a>.</span></label>
+          <a href="https://www.youtube.com/" className="block max-w-full shrink-0" aria-label="Développé avec YouTube">
+            <img src="/developed-with-youtube.png" alt="Developed with YouTube" width={700} height={250} className="w-[233px]" />
+          </a>
+        </div>
       </form>
-      <div className="mt-6 space-y-5">
-        <p role="status" className="text-sm text-sky-200">{loading ? result ? "Chargement de la deuxième page… Les résultats précédents restent affichés." : "Recherche auprès de YouTube…" : error ? "" : result ? "Résultats mis à jour." : ""}</p>
-        {error && <p id="search-error" role="alert" className="rounded-xl border border-red-400 bg-slate-900 p-4">{error}</p>}
-        {!result && !loading && <p className="text-sm text-slate-300">Solde interne inconnu avant une réponse valide, distinct du quota Google YouTube. Journée Europe/Paris.</p>}
-        {result && <>
-          <SearchSummary result={result} uniqueCount={result.items.length} stale={balanceStale} pending={loading} />
-          <div className="space-y-3" aria-label="Organisation et pagination des résultats">
-            <h2 id="video-results-heading" className="text-xl font-semibold">Résultats des pages chargées</h2>
-            <p className="text-sm text-slate-300">{result.notice}</p>
-            <p ref={paginationSummary} tabIndex={-1} className="rounded focus:outline-2 focus:outline-sky-300">{pages} page(s) chargée(s) sur 2 maximum — 50 identifiants par page maximum.</p>
-            <p className="text-sm text-slate-300">La page suivante utilise les critères de la recherche soumise. Pour appliquer les champs modifiés, lancez une nouvelle recherche.</p>
-            {pages === 1 && result.next_page_token && <button type="button" ref={paginationButton} onClick={event => { paginationFocus.current = event.currentTarget === document.activeElement; void loadNext(); }}
-              disabled={loading || !accepted || continuationBlocked || result.searches_remaining === 0}
-              className="primary-button w-full sm:w-fit">Charger 50 vidéos supplémentaires</button>}
-            {pages === 1 && result.next_page_token && <p className="text-sm text-slate-300">Jusqu’à 50 identifiants supplémentaires — une tentative. Le nombre de nouvelles vidéos affichées peut être inférieur.</p>}
-            <p>{pages === 2 ? "Limite de deux pages atteinte (100 identifiants maximum)." : !result.next_page_token ? "Fin de pagination : aucune page suivante." : result.searches_remaining === 0 ? "Plafond quotidien atteint : aucune tentative restante." : "La deuxième page est facultative et consomme une tentative."}</p>
-            <label className="grid min-w-0 gap-2 sm:max-w-lg">Trier les vidéos chargées
+      <p role="status" className={loading ? "mt-3 text-sm text-neutral-300" : "sr-only"}>
+        {loading ? result ? "Chargement de la deuxième page…" : "Recherche auprès de YouTube…" : !error && pages === 1 ? "Première page chargée." : ""}
+      </p>
+      {error && <p id="search-error" role="alert" className="mt-3 rounded-xl border border-red-400 bg-neutral-900 p-4">{error}</p>}
+      {result && (
+        <section className="mt-3 grid gap-2" aria-labelledby="video-results-heading" aria-describedby="results-notice">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Organisation et pagination des résultats">
+            <h2 id="video-results-heading" className="text-xl font-semibold">Résultats</h2>
+            <p ref={paginationSummary} tabIndex={-1} className="rounded text-sm focus:outline-2 focus:outline-white">Page {pages} / 2</p>
+            <label className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-sm sm:ml-auto">
+              <span>Trier</span>
               <select value={sortMode} onChange={event => setSortMode(event.target.value as VideoSortMode)}
-                aria-describedby="local-sort-notice" className="rounded bg-slate-800 p-3">
-                <option value="relevance">Pertinence YouTube : ordre initial</option>
-                <option value="date-desc">Date décroissante : plus récentes d’abord</option>
-                <option value="date-asc">Date croissante : plus anciennes d’abord</option>
+                aria-label="Trier les vidéos chargées" aria-describedby="local-sort-notice" className="rounded bg-neutral-800 px-2">
+                <option value="relevance">Pertinence YouTube</option>
+                <option value="date-desc">Plus récentes d’abord</option>
+                <option value="date-asc">Plus anciennes d’abord</option>
               </select>
             </label>
-            <p id="local-sort-notice" className="text-sm text-slate-300">Tri local des vidéos déjà chargées, sans nouvel appel YouTube. Ce tri n’est pas une recherche exhaustive par date sur YouTube. Les dates absentes ou invalides sont placées à la fin des tris chronologiques.</p>
+            {pages === 1 && result.next_page_token && <button type="button" ref={paginationButton} onClick={event => { paginationFocus.current = event.currentTarget === document.activeElement; void loadNext(); }}
+              disabled={loading || !accepted || continuationBlocked || result.searches_remaining === 0}
+              aria-describedby="continuation-cost" className="primary-button">Charger la suite</button>}
           </div>
+          <p id="results-notice" className="sr-only">{result.notice}</p>
+          <p id="local-sort-notice" className="sr-only">Tri local des vidéos chargées. Dates inconnues en dernier.</p>
+          <p id="continuation-cost" className="sr-only">Une tentative YouFinder, même en cas d’erreur. La suite reprend les critères soumis.</p>
+          {result.searches_remaining === 0 && (
+            <p className="text-sm text-neutral-300">Plafond quotidien YouFinder atteint.</p>
+          )}
+          {result.searches_remaining !== 0 && continuationBlocked && (
+            <p className="text-sm text-neutral-300">Suite bloquée. Lancez une nouvelle recherche pour reprendre.</p>
+          )}
           <div aria-busy={loading}>
             {result.items.length === 0 ? <p className="panel">Aucune vidéo ne correspond aux critères parmi les vidéos examinées.</p> : <VideoResultsTable videos={displayedVideos} labelledBy="video-results-heading" />}
           </div>
-        </>}
-      </div>
+        </section>
+      )}
     </section>
   );
 }

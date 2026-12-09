@@ -1,3 +1,3 @@
 # Backlog YouFinder
 
-- **Phase 6.5 — Apparence automatique macOS.** Suivre l’apparence système claire ou sombre via `prefers-color-scheme`.
+- **Phase 6.5 — Thème automatique clair/sombre suivant l’apparence macOS via `prefers-color-scheme`.**
