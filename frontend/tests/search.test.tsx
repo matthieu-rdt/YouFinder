@@ -5,6 +5,17 @@ import type { Video } from "../src/lib/youtube";
 
 import { errorResponse, page, signature, video } from "./fixtures/search";
 
+function requestBody(call: unknown[]): Record<string, string> {
+  const [url, options] = call as [string, RequestInit];
+  expect(url).toBe("/api/videos/search");
+  expect(options).toMatchObject({
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    cache: "no-store",
+  });
+  return JSON.parse(String(options.body));
+}
+
 function setup(fetchMock = vi.fn()) {
   vi.stubGlobal("fetch", fetchMock);
   const view = render(<VideoSearch />);
@@ -37,14 +48,13 @@ describe("Recherche", () => {
     fireEvent.change(screen.getByLabelText("Publié jusqu’au"), { target: { value: "2026-02-01" } });
     fireEvent.submit(form);
     expect(await screen.findByRole("heading", { name: "Titre simulé" })).toBeVisible();
-    const url = new URL(fetchMock.mock.calls[0][0], "http://test");
-    expect(url.searchParams.get("q")).toBe("python");
-    expect(url.searchParams.has("min_views")).toBe(false);
-    expect(url.searchParams.has("max_subscribers")).toBe(false);
-    expect(url.searchParams.has("min_duration_minutes")).toBe(false);
-    expect(url.searchParams.get("published_after")).toBe("2026-01-01T00:00:00Z");
-    expect(url.searchParams.get("published_before")).toBe("2026-02-02T00:00:00Z");
-    expect(fetchMock.mock.calls[0][1]).toEqual({ cache: "no-store" });
+    const params = requestBody(fetchMock.mock.calls[0]);
+    expect(params.q).toBe("python");
+    expect(params.min_views).toBeUndefined();
+    expect(params.max_subscribers).toBeUndefined();
+    expect(params.min_duration_minutes).toBeUndefined();
+    expect(params.published_after).toBe("2026-01-01T00:00:00Z");
+    expect(params.published_before).toBe("2026-02-02T00:00:00Z");
     expect(screen.getAllByRole("heading", { level: 3 }).map(node => node.textContent)).toEqual(["Titre simulé", "Deuxième résultat"]);
     expect(screen.getAllByText("Indisponible")).toHaveLength(2);
     expect(screen.getAllByRole("row").slice(1).map(row => within(row).getByRole("cell", { name: "0" }))).toHaveLength(2);
@@ -119,10 +129,10 @@ it("transmet les filtres combinés sans perte de précision et les conserve apr�
   fireEvent.submit(form);
   await screen.findByText(/Aucune vidéo ne correspond/);
   expect(screen.getByRole("region", {name: "Résultats"})).toHaveAccessibleDescription("Recherche non exhaustive.");
-  const params = new URL(fetchMock.mock.calls[0][0], "http://test").searchParams;
-  expect(params.get("min_views")).toBe("9007199254740993");
-  expect(params.get("max_subscribers")).toBe("0");
-  expect(params.get("min_duration_minutes")).toBe("10");
+  const params = requestBody(fetchMock.mock.calls[0]);
+  expect(params.min_views).toBe("9007199254740993");
+  expect(params.max_subscribers).toBe("0");
+  expect(params.min_duration_minutes).toBe("10");
   expect((screen.getByLabelText("Vues minimum") as HTMLInputElement).value).toBe("9007199254740993");
   fireEvent.submit(form);
   expect(await screen.findByRole("alert")).toBeVisible();
@@ -148,12 +158,12 @@ it.each(["2026-07-07", "2026-06-01"])("sérialise la période inclusive du 01/06
   fireEvent.change(screen.getByLabelText("Durée minimum (minutes)"), {target: {value: "3"}});
   fireEvent.submit(form);
   expect(await screen.findByText(/Aucune vidéo ne correspond/)).toBeVisible();
-  const params = new URL(fetchMock.mock.calls[0][0], "http://test").searchParams;
-  expect(params.get("published_after")).toBe("2026-06-01T00:00:00Z");
-  expect(params.get("published_before")).toBe(end === "2026-07-07" ? "2026-07-08T00:00:00Z" : "2026-06-02T00:00:00Z");
-  expect(params.get("min_views")).toBe("10000");
-  expect(params.get("min_duration_minutes")).toBe("3");
-  expect(params.has("max_subscribers")).toBe(false);
+  const params = requestBody(fetchMock.mock.calls[0]);
+  expect(params.published_after).toBe("2026-06-01T00:00:00Z");
+  expect(params.published_before).toBe(end === "2026-07-07" ? "2026-07-08T00:00:00Z" : "2026-06-02T00:00:00Z");
+  expect(params.min_views).toBe("10000");
+  expect(params.min_duration_minutes).toBe("3");
+  expect(params.max_subscribers).toBeUndefined();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
@@ -180,21 +190,21 @@ it("charge exactement deux pages manuelles, déduplique et cumule sans confondre
   fireEvent.click(screen.getByRole("button", {name: nextLabel}));
   expect(await screen.findByText("Page 2 / 2")).toBeVisible();
   expect(screen.getAllByRole("heading", { level: 3 }).map(node => node.textContent)).toEqual(["Titre simulé", "Deuxième"]);
-  const params = new URL(fetchMock.mock.calls[1][0], "http://test").searchParams;
-  expect(params.get("page_token")).toBe("opaque+/= token");
-  expect(params.get("page_signature")).toBe(signature);
-  expect(params.get("q")).toBe("python");
-  expect(params.has("min_views")).toBe(false);
+  const params = requestBody(fetchMock.mock.calls[1]);
+  expect(params.page_token).toBe("opaque+/= token");
+  expect(params.page_signature).toBe(signature);
+  expect(params.q).toBe("python");
+  expect(params.min_views).toBeUndefined();
   expect(screen.queryByRole("button", {name: nextLabel})).not.toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(2);
   // Nouvelle soumission : critères mis à jour, aucun ancien jeton et compteurs réinitialisés.
   fetchMock.mockResolvedValueOnce(page([], {examined_count: 4, filtered_out_count: 4}));
   fireEvent.submit(form);
   await screen.findByText("Page 1 / 2");
-  const fresh = new URL(fetchMock.mock.calls[2][0], "http://test").searchParams;
-  expect(fresh.get("q")).toBe("new criteria");
-  expect(fresh.get("min_views")).toBe("100");
-  expect(fresh.has("page_token")).toBe(false);
+  const fresh = requestBody(fetchMock.mock.calls[2]);
+  expect(fresh.q).toBe("new criteria");
+  expect(fresh.min_views).toBe("100");
+  expect(fresh.page_token).toBeUndefined();
   expect(screen.queryByRole("heading", {name: "Titre simulé"})).not.toBeInTheDocument();
 });
 
@@ -251,7 +261,7 @@ it("conserve résultats et jeton après erreur réseau et autorise uniquement un
   fireEvent.click(screen.getByRole("button", {name: nextLabel}));
   await screen.findByText("Page 2 / 2");
   expect(fetchMock).toHaveBeenCalledTimes(3);
-  expect(fetchMock.mock.calls[2][0]).toBe(fetchMock.mock.calls[1][0]);
+  expect(requestBody(fetchMock.mock.calls[2])).toEqual(requestBody(fetchMock.mock.calls[1]));
 });
 
 it("bloque un double clic de continuation et une nouvelle soumission concurrente", async () => {
@@ -344,7 +354,7 @@ it("trie localement les trois modes sans appel ni soumission", async () => {
     expectResultPositions(3);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   }
-  expect(new URL(fetchMock.mock.calls[0][0], "http://test").searchParams.toString()).toBe("q=python");
+  expect(requestBody(fetchMock.mock.calls[0])).toEqual({q: "python"});
 });
 
 it.each([
@@ -371,8 +381,8 @@ it.each([
   expect(titles()).toEqual(["equal-first", "missing", "old", "new", "equal-second", "invalid"]);
   expectResultPositions(6);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  const params = new URL(fetchMock.mock.calls[1][0], "http://test").searchParams;
-  expect([...params.keys()]).toEqual(["q", "page_token", "page_signature"]);
+  const params = requestBody(fetchMock.mock.calls[1]);
+  expect(Object.keys(params)).toEqual(["q", "page_token", "page_signature"]);
 });
 
 it("utilise le dernier mode choisi pendant une continuation en attente", async () => {
@@ -419,7 +429,7 @@ it("conserve le mode après une nouvelle recherche et repart en pertinence au re
   expect(titles()).toEqual(["new", "old"]);
   expect(screen.getByRole("combobox", {name: sortLabel})).toHaveValue("date-desc");
   expect(screen.getByText("Page 1 / 2")).toBeVisible();
-  expect(new URL(fetchMock.mock.calls[1][0], "http://test").searchParams.toString()).toBe("q=typescript");
+  expect(requestBody(fetchMock.mock.calls[1])).toEqual({q: "typescript"});
   unmount();
   const fresh = render(<VideoSearch />);
   expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -578,12 +588,12 @@ it("transmet les cinq critères repliés et les conserve lors d’une nouvelle r
   fireEvent.submit(form);
   await screen.findByText(/Aucune vidéo ne correspond/);
   expect(filtersPanel().open).toBe(false);
-  const params = new URL(fetchMock.mock.calls[0][0], "http://test").searchParams;
-  expect(Object.fromEntries(params)).toEqual({q: "python", published_after: "2026-01-01T00:00:00Z", published_before: "2026-02-02T00:00:00Z", min_views: "9007199254740993", max_subscribers: "0", min_duration_minutes: "3"});
+  const params = requestBody(fetchMock.mock.calls[0]);
+  expect(params).toEqual({q: "python", published_after: "2026-01-01T00:00:00Z", published_before: "2026-02-02T00:00:00Z", min_views: "9007199254740993", max_subscribers: "0", min_duration_minutes: "3"});
   fireEvent.submit(form);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.getByRole("button", {name: "Rechercher sur YouTube"})).toBeEnabled());
-  expect(fetchMock.mock.calls[1][0]).toBe(fetchMock.mock.calls[0][0]);
+  expect(requestBody(fetchMock.mock.calls[1])).toEqual(requestBody(fetchMock.mock.calls[0]));
   expect(filtersPanel().querySelector("summary")).toHaveTextContent("5 critères renseignés");
   expect(screen.getByRole("checkbox")).toBeChecked();
   expect(screen.getByRole("textbox")).toHaveValue("python");
@@ -639,7 +649,7 @@ it("conserve l’instantané soumis pour la deuxième page après modification d
   toggleFilters();
   fireEvent.click(screen.getByRole("button", {name: nextLabel}));
   await screen.findByText("Page 2 / 2");
-  expect(new URL(fetchMock.mock.calls[1][0], "http://test").searchParams.get("min_views")).toBe("0");
+  expect(requestBody(fetchMock.mock.calls[1]).min_views).toBe("0");
   expect(screen.getAllByRole("row").slice(1)).toHaveLength(1);
 });
 
@@ -758,6 +768,6 @@ it("préserve page 1 et autorise une reprise manuelle après une page 2 non JSON
   fireEvent.click(next);
   await screen.findByText("Page 2 / 2");
   expectResultPositions(1);
-  expect(fetchMock.mock.calls[2][0]).toBe(fetchMock.mock.calls[1][0]);
+  expect(requestBody(fetchMock.mock.calls[2])).toEqual(requestBody(fetchMock.mock.calls[1]));
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });

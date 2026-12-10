@@ -9,7 +9,9 @@ async function run(base) {
     await context.route("**/*", async route => {
       const url = new URL(route.request().url());
       if (url.origin !== base) return route.abort();
-      if (url.pathname === "/api/videos/search") searches.push(url.searchParams);
+      if (url.pathname === "/api/videos/search") {
+        searches.push({ url, method: route.request().method(), body: route.request().postDataJSON() });
+      }
       return route.continue();
     });
 
@@ -44,7 +46,7 @@ async function run(base) {
     const rows = page.locator("tbody tr");
     assert.equal(await rows.count(), 1);
     assert.equal(searches.length, 1);
-    assert.equal(searches[0].has("page_token"), false);
+    assert.equal(searches[0].body.page_token, undefined);
 
     const next = page.getByRole("button", { name: "Charger la suite" });
     await next.focus();
@@ -55,9 +57,13 @@ async function run(base) {
     assert.equal(await rows.count(), 2);
     assert.equal(await next.count(), 0);
     assert.equal(searches.length, 2);
-    assert.equal(searches[1].get("q"), "baseline");
-    assert.equal(searches[1].get("page_token"), "baseline-next");
-    assert.match(searches[1].get("page_signature"), /^[0-9a-f]{64}$/);
+    assert.equal(searches[1].body.q, "baseline");
+    assert.equal(searches[1].body.page_token, "baseline-next");
+    assert.match(searches[1].body.page_signature, /^[0-9a-f]{64}$/);
+    for (const search of searches) {
+      assert.equal(search.method, "POST");
+      assert.equal(search.url.search, "");
+    }
 
     await page.getByRole("combobox").selectOption("date-desc");
     assert.deepEqual(await rows.getByRole("heading").allTextContents(), ["baseline-b", "baseline-a"]);

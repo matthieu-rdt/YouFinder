@@ -33,7 +33,11 @@ class SearchParams(BaseModel):
     @field_validator("published_after", "published_before", mode="before")
     @classmethod
     def require_rfc3339(cls, value):
-        return parse_rfc3339_utc(value) if isinstance(value, str) else value
+        if value is None or isinstance(value, datetime):
+            return value
+        if isinstance(value, str):
+            return parse_rfc3339_utc(value)
+        raise ValueError("Date RFC 3339 avec fuseau obligatoire.")
 
     @field_validator("q", mode="before")
     @classmethod

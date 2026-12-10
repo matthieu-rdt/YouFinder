@@ -198,3 +198,115 @@ Le point de départ est `main` à `37b0e93a6e061d1e43ddfe329acc28a85f1b48c4`. Le
 ### Limites et état final
 
 La recette proxy s’exécute hors Docker et ne nécessite pas le daemon. Le fonctionnement dans les conteneurs et la persistance après recréation ne sont pas couverts par cette PR. Les scénarios Chromium ciblent le clavier et le flux de recherche, sans recette responsive multi-viewport ni lecteur d’écran. Le test navigateur requiert l’outillage externe documenté. Les erreurs amont et le quota épuisé sont couverts dans les suites simulées existantes, en dehors du parcours Chromium. Le compteur réel, les volumes, Compose et le fichier d’environnement n’ont pas été utilisés par la recette. Aucune requête YouTube réelle, aucun changement de logique et aucune étape des PR 2 à 4. Le travail de cette PR et le rapport d’audit restent dans l’arbre de travail, en attente de validation.
+
+## PR #2 — Modèle de menace et conception de la protection du moteur
+
+### 1. Référence et preuves
+
+Étude du 10 décembre 2026. `main` est à `56237d415943840aa0cfe58a390b21d657c4ac6a`, exactement la référence attendue. La référence locale `origin/main` pointe sur le même commit. Le merge de PR #1 contient `103428c`. Arbre propre au départ. Aucun fetch, changement de branche ou changement applicatif.
+
+| Vérification | Ce qu’elle établit |
+|---|---|
+| `git status -sb`, `git rev-parse HEAD`, `git log -3 --oneline` | Identité du code étudié et présence de PR #1. |
+| `docker compose --env-file /dev/null config --quiet` | Configuration versionnée acceptée, sans lecture du fichier d’environnement de l’application. |
+| `docker version --format '{{.Server.Version}}'` et inspection des écouteurs avec `ss -ltn` | Le daemon a refusé la lecture de sa version et le sandbox a refusé le socket netlink. Les publications effectives, la version du moteur et les tunnels actifs restent inconnus. |
+| [Recette PR #1](../../scripts/check-baseline-proxy.py), avec [transport simulé](../../scripts/tests/baseline_upstream.py) | Le contrôle déjà exécuté en PR #1 traverse Next → FastAPI. Un GET valide émis par un client HTTP sans consentement navigateur ni Origin réserve exactement une tentative fictive. Le GET sans paramètres donne 422 et ne crée pas le compteur. Le parcours [Chromium](../../scripts/tests/baseline_browser.cjs) confirme l’accord, le clavier et la continuation côté UI. Ces résultats antérieurs ne démontrent ni accès réseau extérieur ni comportement intersite. |
+
+Les sources ont été relues à cette révision. Aucun serveur de recette ni test de sécurité actif lancé pendant l’étude. Aucun appel Google ou usage du compteur réel.
+
+### 2. Réseau, acteurs et frontières de confiance
+
+- **Dans Debian.** Les deux ports hôte sont déclarés sur `127.0.0.1`, avec 3000/8000 par défaut. Les processus autorisés à ouvrir une connexion locale dans la VM peuvent atteindre le port Next et, via sa publication propre, FastAPI directement. Uvicorn écoute sur toutes les interfaces **du conteneur**. Les pairs du réseau Compose et les acteurs ayant accès au réseau ou au daemon Docker doivent être considérés à part. La recette proxy historique utilise des ports locaux hors Docker. [Compose](../../compose.yaml#L3) · [Publication de ports Docker](https://docs.docker.com/engine/network/port-publishing/)
+- **Depuis le MacBook.** Le loopback du Mac est distinct de celui de la VM. Ouvrir une session SSH permet d’exécuter un client sur Debian, sans créer automatiquement un accès HTTP depuis le navigateur Mac. Si l’utilisateur configure un tunnel local vers le frontend Debian, le navigateur utilise le schéma, le nom et le port **visibles sur le Mac**. Un tunnel frontend donne accès au rewrite de recherche. Un tunnel séparé vers FastAPI donnerait un accès direct. Préférer un tunnel frontend lié au loopback côté Mac et confirmer son port. [Manuel OpenSSH, option `-L`](https://man.openbsd.org/ssh)
+- **Depuis le LAN ou Internet.** La configuration ne publie pas ces ports sur l’adresse réseau de la VM. Aucun accès public n’est établi. Des réglages supplémentaires pourraient modifier la portée effective, dont une redirection UTM, un tunnel exposé au LAN, un routage Docker atypique ou un moteur concerné par l’avertissement Docker sur les publications localhost avant 28.0.0 et les pairs du même segment L2. Aucun de ces cas n’a été observé ici. [Publication de ports Docker](https://docs.docker.com/engine/network/port-publishing/)
+- **Dans le navigateur.** Une page extérieure peut, selon le navigateur et les règles d’accès au réseau local, initier certaines requêtes intersites même quand elle ne peut pas lire la réponse. CORS et la politique de même origine ne suffisent donc pas à établir l’absence d’effet serveur pour le GET actuel. Une origine extérieure, une page légitime YouFinder et un script local sont trois acteurs distincts. Aucune atteinte intersite n’a été reproduite. [Fetch Standard](https://fetch.spec.whatwg.org/#http-cors-protocol) · [OWASP, prévention CSRF](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+- **Clients directs et autorité.** Un client HTTP disposant d’une route vers Next ou FastAPI peut envoyer une recherche valide aujourd’hui. Le consentement, le contrôle anti-double-clic et l’absence de recherche au chargement sont des garanties du parcours React. La clé Google et l’écriture du quota relèvent uniquement du backend. Le plafond habituel de 20 limite le volume quotidien local mais sa consommation peut priver le propriétaire de recherches jusqu’au renouvellement. [Frontend](../../frontend/src/components/video-search.tsx#L87) · [Route FastAPI](../../backend/app/routes/videos.py#L38) · [Configuration](../../backend/app/config.py#L8) · [Compteur](../../backend/app/quota.py#L18)
+
+### 3. Scénarios et qualification
+
+| Scénario | Qualification |
+|---|---|
+| Requête valide par client HTTP atteignant le proxy, sans accord dans l’interface | **Reproductible et démontré sur fixture PR #1.** Réservation côté serveur. Un acteur local peut dépenser des tentatives. Accès direct à FastAPI possible selon sa publication, sans contrôle distinct dans la route. |
+| Requête intersite vers la boucle locale accessible au navigateur, notamment avec un tunnel actif | **Conditionnel.** Aucun contrôle d’origine sur la route actuelle. L’émission effective dépend du navigateur, de ses protections réseau local et du chemin réellement disponible. Aucun abus observé. |
+| Consommation par aperçu/préchargement/navigation non voulue | **Conditionnel.** Une route de lecture HTTP a un effet de bord pour tout GET valide reçu. Le frontend versionné n’émet aucun appel automatique. Aucune émission spontanée observée. |
+| Continuation modifiée | **Contrôle existant vérifié dans les tests de référence.** Schéma et HMAC liés aux critères normalisés, rejet avant réservation. Une continuation authentique peut être rejouée sous réserve du quota, sans émettre de troisième jeton. |
+| Service public, fuite de clé, traversée du LAN | **Non établis.** Le constat porte sur l’autorisation d’initier une recherche et la disponibilité du quota. |
+
+### 4. Options
+
+| Option | Protection et limites | Incidences et coût |
+|---|---|---|
+| **A. Garder GET et loopback** | Le réseau réduit les clients capables d’atteindre le service. Le coût reste déclenchable par GET valide. Le navigateur détenteur d’un chemin local et les clients locaux ne sont pas filtrés par l’application. | Next et FastAPI inchangés. HMAC, quota et tests inchangés. Migration nulle. Risque de fausse sécurité élevé si « local » est interprété comme « intention vérifiée ». |
+| **B. POST JSON et origine stricte dans FastAPI** | Écarte les usages involontaires du GET et les requêtes navigateur d’origine non approuvée ou absente. La protection repose sur les contraintes du navigateur et l’origine explicitement configurée. Un client HTTP local peut déclarer une origine autorisée. | Next transmet corps et origine via le rewrite existant, à confirmer en recette. FastAPI contrôle méthode, origine et média avant tout effet. HMAC conserve ses entrées, quota inchangé. Adapter tests, fixtures et clients directs. Effort moyen, une courte liste d’origines à maintenir. |
+| **C. Session authentifiée et protection CSRF adaptée** | Une session réellement authentifiée ou un secret client serveur-bound permet de distinguer des clients réseau. Un jeton CSRF lié à la session protège son usage par le navigateur. Un jeton remis à tout visiteur ne prouve aucune identité. | Next peut porter l’interface de session, FastAPI doit vérifier la preuve retenue ou n’accepter qu’un proxy authentifié. Cookies, expiration, rotation et tests supplémentaires, notamment sous tunnel. HMAC et quota inchangés après admission. Effort et exploitation plus élevés. |
+| **D. Contrôle côté proxy Next** | Filtre et journalise plus tôt au point d’entrée navigateur. Un contrôle uniquement dans Next laisse sans protection le chemin direct vers FastAPI. Un en-tête de confiance n’a de valeur que si l’accès à l’émetteur est borné et sa provenance vérifiable. | Un Route Handler dédié remplacerait le rewrite pour la recherche, avec tests de corps, statuts et en-têtes. Contrôle FastAPI à conserver ou isolation authentifiée à concevoir. HMAC et quota inchangés. Effort moyen, risque de règles divergentes. |
+| **E. Réduire l’accès direct à FastAPI** | Retirer ultérieurement la publication hôte du backend supprime cette entrée TCP publiée. Le frontend, les pairs du réseau approprié et les acteurs privilégiés restent en périmètre. Cette mesure seule ne protège pas la recherche via Next. | Le rewrite vers `backend:8000` et le healthcheck interne restent possibles. L’accès direct de diagnostic documenté change. Backend, signature et quota fonctionnels inchangés. Effort faible à moyen. Tester en Compose avec le daemon et décider du besoin de diagnostic avant de toucher à la configuration. |
+
+### 5. Recommandation et frontière assumée
+
+**Choisir B avec les restrictions réseau existantes.** La PR cible les déclenchements navigateur et l’usage accidentel du GET dans une installation personnelle. FastAPI doit prendre la décision d’admission sur le trajet commun au proxy et à tout accès direct. Garder Next en relais simple et vérifier par test qu’il transmet l’origine du navigateur sans la substituer. Reporter E à une décision séparée si l’accès direct n’est plus utile. Réexaminer C si des utilisateurs non approuvés peuvent atteindre le service ou si des scripts doivent disposer d’un accès authentifié.
+
+Comparer une origine unique, non ambiguë, à une liste d’origines exactes configurée au serveur, soit schéma, hôte et port. Refuser les origines manquantes, `null`, multiples ou hors liste. Aucun joker, suffixe, repli sur `Referer` ni calcul de confiance à partir de `Host`, `X-Forwarded-Host` ou d’un autre en-tête client. L’origine retenue doit correspondre à l’URL saisie par le propriétaire dans le navigateur, y compris via tunnel. Une valeur d’origine admise ne constitue pas un identifiant. Les clients directs sans preuve authentifiée restent soumis au modèle de confiance local. Le consentement reste un verrou d’interface, sans ajout de champ `consent=true` comme preuve. Aucun CORS permissif ni authentification supplémentaire dans ce lot. [OWASP, vérification de l’origine](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) · [Rewrites Next.js](https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites)
+
+### 6. Contrat proposé et migration limitée
+
+1. **Configuration et admission.** Définir les origines autorisées et refuser une configuration invalide. Retirer le chemin GET consommateur lors du basculement coordonné. Le garde FastAPI s’exécute avant la réservation et l’appel Google pour les deux pages. Exiger une requête POST de média `application/json` avec paramètres de type usuels acceptés, puis valider le corps. Refuser les critères en query string afin de conserver une seule source de données.
+2. **API et frontend.** Garder le chemin `/api/videos/search` et les mêmes noms de champs. Conserver les seuils décimaux en chaînes côté frontend pour éviter un arrondi JavaScript. Réutiliser `SearchParams` pour valider entier, dates UTC, champs inconnus, ordre et couple jeton/signature. Adapter uniquement la construction de requête et de continuation. Le navigateur fournit lui-même Origin. Préserver la réponse JSON et les trois modes d’affichage, dont la continuation manuelle.
+3. **Erreurs et effets.** Proposer 405 pour le GET avec `Allow: POST`, 403 pour l’origine incohérente, 415 pour un média refusé, 422 pour JSON malformé, schéma invalide ou signature incohérente selon les codes métier. Cadrer la forme JSON des nouvelles erreurs et conserver les codes existants de quota/amont. `Cache-Control: no-store` doit rester observable via Next sur les réponses de recherche et leurs refus. Ne pas étendre le garde à `GET /api/health`.
+4. **Signature et compteur.** Conserver la normalisation canonique, le contexte page 2 et la clé actuelle. Ne pas incorporer d’origine ni de nouveau champ UI dans le HMAC. La réservation intervient seulement après admission, validation et vérification de continuation. Une erreur amont après réservation reste comptée. Le POST n’apporte pas d’idempotence. Garder les gardes React et l’absence de retry.
+5. **Journaux et livraison.** Le corps JSON retire critères, jeton et signature des URL applicatives, sans garantir l’absence de collecte par des logs de corps. Les critères envoyés en query à Google par HTTPX restent un sujet distinct. Confirmer par sentinelles que journaux de Next/FastAPI et erreurs n’exposent pas de corps ni de jeton. Documenter l’origine de la VM ou du tunnel et la rupture volontaire des anciens clients GET. Déployer frontend et backend ensemble. Aucun fallback GET consommateur, même pendant le basculement.
+
+### 7. Stratégie de tests après validation
+
+Tous les tests de la future implémentation utiliseront les overrides FastAPI de PR #1, une clé fictive, un fichier quota temporaire et un transport HTTPX simulé qui compte les appels. Pour chaque rejet, vérifier conjointement le code, l’absence d’appel et un compteur absent ou inchangé. Exécuter le trajet par Next et les contrôles FastAPI ciblés, sans requête vers une instance réelle.
+
+| Lot | Assertions |
+|---|---|
+| Admission | Recherche POST JSON depuis l’origine autorisée réussie. Rejet du GET historique, d’une origine externe, absente, `null`, multiple et d’un type formulaire. Un client HTTP de test avec un contexte accepté peut exercer le contrat, ce qui documente la frontière de confiance plutôt qu’une authentification. |
+| Validation | JSON invalide, champs inconnus, paramètres en URL et corps incohérent refusés. Dates UTC et seuils exacts conservés. Appels refusés sans réservation ni appel amont. |
+| Pages | Page 1 puis continuation signée valide manuelle. Vérifier exactement deux réservations et aucune nouvelle autorisation après page 2. Tester signature incohérente et critères modifiés avec les fixtures existantes. Préserver la première page en cas d’erreur. |
+| Proxy et navigateur | Contrôler `GET /api/health`, méthode, corps, statut, transmission d’Origin et `no-store`. Vérifier une origine de tunnel approuvée en recette isolée. Zéro appel au chargement, consentement, double soumission client bloquée, une seule requête en vol, focus et absence de retry. |
+| Confidentialité | Sentinelles sur critères et continuation. Vérifier URL, erreurs et journaux locaux de recette. Documenter séparément les traces amont. |
+
+### 8. Risques résiduels et décisions à valider
+
+Un processus local ou un pair de confiance ayant accès au service peut présenter une origine autorisée. Une page compromise sur l’origine approuvée reste dans la frontière. Le rejeu d’une continuation valide, des clients distincts, le quota partagé et le coût amont après admission restent possibles. L’exposition réelle côté Debian et Mac reste à confirmer si elle conditionne le choix d’authentification.
+
+Avant toute implémentation, valider **B**, les URL utilisées réellement depuis Debian et le Mac, le fait que les clients HTTP locaux restent dans le périmètre de confiance, l’arrêt du GET et le maintien temporaire du port FastAPI pour diagnostic. Décider si le contrôle des journaux HTTPX doit entrer dans ce lot ou rester traité séparément au titre de YF07-07. Aucun choix n’est appliqué avant validation. Le seul fichier modifié est ce rapport.
+
+## PR #2 — Implémentation de la protection du moteur
+
+Branche `fix/search-origin-protection-pr2` créée au HEAD `56237d415943840aa0cfe58a390b21d657c4ac6a`. Le rapport local de conception a été conservé. La configuration confirmée ouvre YouFinder depuis le Mac à `http://localhost:3000/`. Le seul changement de contrat concerne le transport et l’admission de la recherche. Les exemples GET dans les documents historiques décrivent les phases précédentes.
+
+### Contrat livré
+
+- Le GET de recherche à effet de bord est remplacé par `POST /api/videos/search`, relatif dans le navigateur, en `application/json`. Le corps contient `q`, les dates et filtres facultatifs, et le couple `page_token` / `page_signature` pour la continuation. Le frontend conserve les seuils sous forme de chaînes décimales. FastAPI accepte les entiers JSON ou les chaînes décimales selon le validateur existant. Les dates JSON numériques sont refusées pour préserver la contrainte RFC 3339 issue du contrat GET.
+- La liste serveur `Settings.allowed_search_origins` dans `backend/app/config.py` contient uniquement `http://localhost:3000`. Elle ne dépend ni de Host, ni d’un en-tête de forwarding, ni du consentement déclaratif. FastAPI demande un seul en-tête Origin dont la valeur correspond exactement à la liste. Une origine de test est fournie au serveur isolé via l’override existant de configuration, sans effet sur la liste du projet.
+- Statuts : 403 `search_origin_forbidden` pour origine absente, malformée ou hors liste, 405 avec `Allow: POST` pour GET, 415 `unsupported_media_type` pour un média refusé, 422 `invalid_parameters` pour JSON malformé, schéma ou query string non conforme. FastAPI peut détecter un JSON malformé avant la dépendance d’origine. Tous ces rejets précèdent l’écriture de quota et les appels amont. L’enveloppe 405 est celle de FastAPI. Les codes métier de quota et de continuation et `Cache-Control: no-store` sont conservés.
+- Le navigateur fournit Origin et Next transmet la méthode, le corps et l’en-tête via le rewrite existant. Une requête de recette avec origine temporaire exacte réussit via Next. La même requête sans Origin ou avec une origine externe reçoit 403, ce qui vérifie que le proxy ne remplace pas l’origine par une valeur admise. La recette Chromium confirme le passage de l’origine réellement émise par le navigateur. Aucune modification du rewrite ou du réseau Compose.
+- Les tests vérifient le compteur absent après rejet et sa conservation octet pour octet après rejet d’une continuation postérieure à une première page valide. Les listes d’appels du MockTransport restent vides ou inchangées. Les contrôles existants de signature, de quota épuisé, de reprise manuelle, de déduplication et d’absence de troisième page restent en place.
+
+### Fichiers et vérifications
+
+| Périmètre | Fichiers |
+|---|---|
+| Backend | `backend/app/config.py`, `backend/app/routes/videos.py`, `backend/app/schemas.py` |
+| Tests backend | `backend/tests/conftest.py`, `test_search.py`, `test_pagination.py`, `test_youtube.py` et nouveau `test_search_origin.py` dans le même dossier |
+| Frontend | `frontend/src/components/video-search.tsx`, `frontend/tests/search.test.tsx` |
+| Recette | `scripts/check-baseline-proxy.py`, `scripts/tests/baseline_upstream.py`, `scripts/tests/baseline_browser.cjs` |
+| Documentation | `README.md`, `docs/architecture.md`, `docs/validation.md` et ce rapport |
+
+| Commande réellement exécutée | Résultat |
+|---|---|
+| `npm ci --prefix /tmp/yfpr2/frontend --offline --no-audit --no-fund --cache "$PWD/frontend/node_modules/.cache/sec01-npm-cache"` | Dépendances verrouillées dans la copie isolée. Backend installé depuis `backend/requirements.lock` dans `/tmp/yfpr2/venv` après autorisation réseau. Aucun changement de verrou. |
+| `PYTHONDONTWRITEBYTECODE=1 timeout 35s /tmp/yfpr2/venv/bin/python -m pytest -q -p no:cacheprovider` depuis `backend/` | **160 tests réussis** au dernier passage, quota temporaire, YouTube simulé. |
+| `npm test && npm run typecheck` dans `/tmp/yfpr2/frontend` | **92 tests réussis dans 5 fichiers**, typecheck réussi. Trois assertions de la première exécution utilisaient encore l’itération propre à URLSearchParams. Elles ont été adaptées et la suite relancée. |
+| `/tmp/yfpr2/venv/bin/python scripts/check-baseline-proxy.py --node-modules /tmp/yfpr2/frontend/node_modules` | Build Turbopack Next.js 16.4.5 réussi. Santé 200, POST 200, refus 403/405/422 et `no-store`. Une réservation de recette au total. |
+| Même commande avec `--browser`, Playwright Core 1.65.0 externe et Chromium Headless Shell en cache | Build et recette réussis. Clavier, focus, consentement, absence d’appel initial, tri et continuation vérifiés. Deux POST navigateur sans query string et exactement trois réservations en incluant le contrôle HTTP. |
+| `git diff --check` et contrôle d’espacement du test non suivi | Réussis. |
+
+### Limites et retour arrière
+
+L’origine est une protection du navigateur. Les clients HTTP locaux capables d’atteindre la route et de déclarer l’origine autorisée restent dans le périmètre de confiance. La configuration n’ajoute ni cookie ni identité. Aucun lancement automatique, changement de quota fonctionnel ou changement visuel. Le POST retire les critères et jetons des URL internes de recherche. Les URL en amont et la politique de journalisation HTTPX restent hors correction. Les ports du tunnel Mac et les conteneurs en service n’ont pas été exercés par la recette isolée.
+
+Le retour arrière consiste à remettre ensemble le frontend et le backend à la référence PR #1, avec leurs tests de contrat correspondants. Éviter un déploiement mixte GET/POST. Conserver l’état de quota et les secrets. Ce retour réexposerait le risque YF07-01 et demande une décision explicite. Aucun retour arrière effectué. Aucun appel Google réel, commit, push, merge ou déploiement.

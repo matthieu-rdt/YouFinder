@@ -39,6 +39,8 @@ Cette commande conserve les volumes. Ne jamais utiliser `down -v`.
 
 ## Recherche et limites
 
+La recherche utilise `POST /api/videos/search` avec un corps JSON. La liste serveur des origines autorisées est définie dans `backend/app/config.py` et contient uniquement `http://localhost:3000`. Depuis le Mac, ouvrir YouFinder à cette adresse via le tunnel frontend. Une autre adresse ou un autre port exige une décision explicite de configuration. Les clients HTTP locaux doivent migrer vers POST et respecter ce contrat. Le contrôle d’origine protège le parcours navigateur, tandis que la confiance accordée aux processus locaux repose sur les restrictions réseau existantes.
+
 - Jusqu’à **deux pages de 50 identifiants**, soit 100 au maximum, chargées manuellement, dans l’ordre initial de pertinence retourné par YouTube. Ce n’est pas une analyse exhaustive de la plateforme.
 - Bornes de publication facultatives : début inclus à 00:00 UTC, fin du jour sélectionné incluse via une borne exclusive au lendemain à 00:00 UTC. Contrôle final sur la date issue de `videos.list` : les vidéos hors période, ou à date absente/invalide lorsqu’une borne est demandée, sont écartées. Le quota interne utilise une autre convention : journée **Europe/Paris**.
 - Titre, miniature, chaîne, publication, vues publiques, abonnés publics lorsqu’ils sont disponibles, durée fournie par l’API et liens YouTube.

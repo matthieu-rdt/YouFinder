@@ -30,11 +30,17 @@ def api(tmp_path):
             ) as client:
                 yield client
 
-        def get(self, params=None, path="/api/videos/search"):
+        def request(self, method, path="/api/videos/search", **kwargs):
             async def request():
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-                    return await client.get(path, params=params)
+                    return await client.request(method, path, **kwargs)
             return asyncio.run(request())
+
+        def search(self, params):
+            return self.request("POST", json=params, headers={"Origin": "http://localhost:3000"})
+
+        def get(self, *, path):
+            return self.request("GET", path)
 
     harness = Harness()
     app.dependency_overrides[get_settings] = lambda: harness.settings

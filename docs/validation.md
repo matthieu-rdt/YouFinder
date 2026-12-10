@@ -587,3 +587,7 @@ L’utilisateur confirme sur sa VM Debian le build de production Next.js 16.4.5 
 ### Phase 7 — PR 1, tests de référence
 
 Vitest réussit avec **92 tests dans 5 fichiers**, pytest avec **145 tests**. Typecheck et build Turbopack Next.js 16.4.5 réussis. La recette Next.js → FastAPI vérifie santé 200, recherche simulée 200, rejet 422, `Cache-Control: no-store` et une réservation. Avec Chromium et le parcours clavier, le total est de trois réservations dans le compteur temporaire. La recette est hors Compose et toutes les réponses YouTube sont simulées. [Rapport et commandes](codex-reports/phase-07-audit.md#pr-1--tests-de-référence-avant-v0).
+
+### Phase 7 — PR #2, protection de l’origine
+
+Les suites isolées ont validé **160 tests pytest**, **92 tests Vitest**, le typecheck et le build de production Turbopack. La recette proxy valide le POST JSON via Next.js et les rejets 403, 405 et 422 avec `no-store`, avant la première réservation. Avec Chromium, exactement trois réservations dans le compteur temporaire, dont deux pour le parcours clavier. Les deux appels navigateur utilisent POST et des URL sans critères ni jeton. YouTube est simulé. [Contrat, commandes et limites](codex-reports/phase-07-audit.md#pr-2--implémentation-de-la-protection-du-moteur).

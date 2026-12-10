@@ -56,7 +56,7 @@ export function VideoSearch() {
   const paginationSummary = useRef<HTMLParagraphElement>(null);
   const [accepted, setAccepted] = useState(false);
   const inFlight = useRef(false);
-  const criteria = useRef<string | null>(null);
+  const criteria = useRef<Record<string, string> | null>(null);
   const pagesLoaded = useRef(0);
   const [pages, setPages] = useState(0);
   const [continuationBlocked, setContinuationBlocked] = useState(false);
@@ -84,13 +84,18 @@ export function VideoSearch() {
     };
   }, [loading]);
 
-  async function load(params: URLSearchParams, append: boolean) {
+  async function load(params: Record<string, string>, append: boolean) {
     if (inFlight.current || (append && pagesLoaded.current !== 1)) return;
     inFlight.current = true;
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`/api/videos/search?${params}`, { cache: "no-store" });
+      const response = await fetch("/api/videos/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+        cache: "no-store",
+      });
       const body = await response.json();
       if (!response.ok) {
         const code = body.error?.code;
@@ -101,7 +106,7 @@ export function VideoSearch() {
       } else if (!isSearchResponse(body) || body.page_number !== (append ? 2 : 1)) {
         setError("Réponse de recherche invalide. Une tentative peut avoir été consommée et le solde YouFinder est inconnu.");
       } else {
-        const repeated = append && body.next_page_token === params.get("page_token");
+        const repeated = append && body.next_page_token === params.page_token;
         if (repeated) setError("Jeton de continuation répété : parcours arrêté.");
         pagesLoaded.current = append ? 2 : 1;
         setPages(pagesLoaded.current);
@@ -135,9 +140,11 @@ export function VideoSearch() {
   async function loadNext() {
     if (!accepted || !result?.next_page_token || !criteria.current || continuationBlocked
       || result.searches_remaining === 0 || pagesLoaded.current !== 1) return;
-    const params = new URLSearchParams(criteria.current);
-    params.set("page_token", result.next_page_token);
-    params.set("page_signature", result.next_page_signature!);
+    const params = {
+      ...criteria.current,
+      page_token: result.next_page_token,
+      page_signature: result.next_page_signature!,
+    };
     await load(params, true);
   }
 
@@ -155,11 +162,11 @@ export function VideoSearch() {
       failValidation(!q || q.length > 200 ? "q" : "before", "Saisissez un mot-clé de 1 à 200 caractères et des dates dans l’ordre chronologique.");
       return;
     }
-    const params = new URLSearchParams({ q });
-    if (after) params.set("published_after", `${after}T00:00:00Z`);
+    const params: Record<string, string> = { q };
+    if (after) params.published_after = `${after}T00:00:00Z`;
     if (before) {
       try {
-        params.set("published_before", nextUtcDayStart(before));
+        params.published_before = nextUtcDayStart(before);
       } catch {
         failValidation("before", "Saisissez une date de fin UTC valide.");
         return;
@@ -171,9 +178,9 @@ export function VideoSearch() {
         failValidation(name, "Les filtres doivent être des entiers positifs ou nuls.");
         return;
       }
-      if (value) params.set(name, value);
+      if (value) params[name] = value;
     }
-    criteria.current = params.toString();
+    criteria.current = params;
     pagesLoaded.current = 0;
     setPages(0);
     setResult(null);

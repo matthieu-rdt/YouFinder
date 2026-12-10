@@ -18,7 +18,7 @@ def test_order_batched_channels_and_missing_video(api):
         }
         return httpx.Response(200, json={"items": items[endpoint], "nextPageToken": "ignored"})
     api.handler = handler
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == 200
     body = response.json()
     assert [item["id"] for item in body["items"]] == ["second", "first"]
@@ -46,7 +46,7 @@ def test_missing_statistics_are_not_invented(api, hidden, subscriber_count):
         }
         return httpx.Response(200, json={"items": items[endpoint]})
     api.handler = handler
-    item = api.get({"q": "python"}).json()["items"][0]
+    item = api.search({"q": "python"}).json()["items"][0]
     assert item["view_count"] is None
     assert item["subscriber_count"] is None
     assert item["duration_label"] is None
@@ -65,7 +65,7 @@ def test_live_and_unavailable_channel(api):
             items = []
         return httpx.Response(200, json={"items": items})
     api.handler = handler
-    item = api.get({"q": "python"}).json()["items"][0]
+    item = api.search({"q": "python"}).json()["items"][0]
     assert item["broadcast_status"] == "live"
     assert item["duration_label"] is None
     assert item["subscriber_count"] is None
@@ -77,7 +77,7 @@ def test_enrichment_error_is_not_an_empty_success(api):
             return httpx.Response(200, json={"items": [{"id": {"videoId": "one"}}]})
         return httpx.Response(503, text="unavailable")
     api.handler = handler
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == 502
     assert len(api.calls) == 2
 
@@ -97,7 +97,7 @@ def test_combined_filters_counts_and_call_budget(api):
         }
         return httpx.Response(200, json={"items": items[endpoint], "nextPageToken": "ignored"})
     api.handler = handler
-    body = api.get({"q": "test", "min_views": 1234, "max_subscribers": 123000, "min_duration_minutes": 62}).json()
+    body = api.search({"q": "test", "min_views": 1234, "max_subscribers": 123000, "min_duration_minutes": 62}).json()
     assert [item["id"] for item in body["items"]] == ["keep"]
     assert (body["examined_count"], body["retained_count"], body["filtered_out_count"], body["omitted_count"]) == (2, 1, 1, 1)
     assert body["searches_remaining"] == 19
@@ -132,7 +132,7 @@ def test_reported_date_regression_final_dates_counts_and_budget(api, omit_invali
             items = [{"id": "channel-one", "statistics": {"hiddenSubscriberCount": True}}]
         return httpx.Response(200, json={"items": items, "nextPageToken": "ignored"})
     api.handler = handler
-    response = api.get({"q": "test", "published_after": "2026-06-01T00:00:00Z", "published_before": "2026-07-08T00:00:00Z", "min_views": 10000, "min_duration_minutes": 3})
+    response = api.search({"q": "test", "published_after": "2026-06-01T00:00:00Z", "published_before": "2026-07-08T00:00:00Z", "min_views": 10000, "min_duration_minutes": 3})
     assert response.status_code == 200
     body = response.json()
     assert [item["id"] for item in body["items"]] == ["last", "first", "middle"]
