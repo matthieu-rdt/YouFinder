@@ -3,16 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { VideoSearch } from "../src/components/video-search";
 import type { Video } from "../src/lib/youtube";
 
-// Données entièrement simulées, uniquement utilisées par les tests.
-const video: Video = {
-  id: "simulated", title: "Titre simulé", thumbnail_url: null,
-  channel_id: "simulated-channel", channel_title: "Chaîne simulée",
-  channel_url: "https://www.youtube.com/channel/simulated-channel",
-  published_at: "2026-01-01T00:00:00Z", view_count: "0",
-  subscriber_count: null, subscribers_hidden: null,
-  duration_iso: "PT15M33S", duration_label: "15:33", broadcast_status: "none",
-  youtube_url: "https://www.youtube.com/watch?v=simulated",
-};
+import { errorResponse, page, signature, video } from "./fixtures/search";
 
 function setup(fetchMock = vi.fn()) {
   vi.stubGlobal("fetch", fetchMock);
@@ -62,14 +53,18 @@ describe("Recherche", () => {
   });
 
   it("affiche les résultats vides", async () => {
-    const { form } = setup(vi.fn().mockResolvedValue({ ok: true, json: async () => ({ items: [], searches_remaining: 19, daily_limit: 20, omitted_count: 0, examined_count: 0, retained_count: 0, filtered_out_count: 0, next_page_token: null, next_page_signature: null, page_number: 1, notice: "Recherche non exhaustive." }) }));
+    const { form } = setup(vi.fn().mockResolvedValue(page([])));
     accept();
     fireEvent.submit(form);
     expect(await screen.findByText(/Aucune vidéo ne correspond/)).toBeVisible();
   });
 
-  it.each(["Quota Google YouTube épuisé.", "Plafond quotidien YouFinder atteint.", "La recherche YouTube n’est pas configurée côté backend."])("affiche l’erreur sans retry : %s", async message => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: { message } }) });
+  it.each([
+    [429, "youtube_quota_exceeded", "Quota Google YouTube épuisé."],
+    [429, "daily_limit_reached", "Plafond quotidien YouFinder atteint."],
+    [503, "youtube_not_configured", "La recherche YouTube n’est pas configurée côté backend."],
+  ])("affiche l’erreur %i sans retry : %s", async (status, code, message) => {
+    const fetchMock = vi.fn().mockResolvedValue(errorResponse(status, code, message));
     const { form } = setup(fetchMock);
     accept();
     fireEvent.submit(form);
@@ -109,7 +104,7 @@ describe("Recherche", () => {
     fireEvent.submit(form);
     expect(screen.getByRole("button")).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await act(async () => resolve({ ok: true, json: async () => ({ items: [], daily_limit: 20, searches_remaining: 19, omitted_count: 0, examined_count: 0, retained_count: 0, filtered_out_count: 0, next_page_token: null, next_page_signature: null, page_number: 1, notice: "Recherche non exhaustive." }) }));
+    await act(async () => resolve(page([])));
     await waitFor(() => expect(screen.getByRole("button")).toBeEnabled());
   });
 });
@@ -163,15 +158,6 @@ it.each(["2026-07-07", "2026-06-01"])("sérialise la période inclusive du 01/06
 });
 
 const nextLabel = "Charger la suite";
-const signature = "a".repeat(64);
-function page(items: Video[], options: Record<string, unknown> = {}) {
-  return { ok: true, json: async () => ({
-    items, examined_count: items.length, retained_count: items.length,
-    filtered_out_count: 0, omitted_count: 0, daily_limit: 20, searches_remaining: 19,
-    next_page_token: null, next_page_signature: null, page_number: 1,
-    notice: "Recherche non exhaustive.", ...options,
-  }) };
-}
 async function firstPage(fetchMock: ReturnType<typeof vi.fn<() => unknown>>) {
   const view = setup(fetchMock);
   expect(fetchMock).not.toHaveBeenCalled();
@@ -728,4 +714,50 @@ it("garde les résultats visibles et empêche une double continuation pendant le
   await act(async () => resolve(page([], {page_number: 2, searches_remaining: 18})));
   expect(screen.getByText("Page 2 / 2")).toBeVisible();
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("soumet par le bouton et bloque une suite après retrait du consentement", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(page([video], {next_page_token: "next", next_page_signature: signature}));
+  setup(fetchMock);
+  const search = screen.getByRole("button", {name: "Rechercher sur YouTube"});
+  fireEvent.click(search);
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  accept();
+  fireEvent.click(search);
+  await screen.findByRole("link", {name: "Titre simulé"});
+  const next = screen.getByRole("button", {name: nextLabel});
+  expect(next).toBeEnabled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  accept();
+  fireEvent.click(next);
+  expect(next).toBeDisabled();
+  expect(screen.getByRole("link", {name: "Titre simulé"})).toBeVisible();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  accept();
+  expect(next).toBeEnabled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("préserve page 1 et autorise une reprise manuelle après une page 2 non JSON", async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(page([video], {next_page_token: "next", next_page_signature: signature}))
+    .mockResolvedValueOnce(new Response("<html>Proxy indisponible</html>", {status: 502}))
+    .mockResolvedValueOnce(page([video], {page_number: 2, searches_remaining: 17}));
+  await firstPage(fetchMock);
+  const next = screen.getByRole("button", {name: nextLabel});
+  fireEvent.click(next);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Connexion à l’application impossible/);
+  expect(screen.getByText("Page 1 / 2")).toBeVisible();
+  expect(screen.getByRole("link", {name: "Titre simulé"})).toBeVisible();
+  expect(next).toBeEnabled();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+
+  fireEvent.click(next);
+  await screen.findByText("Page 2 / 2");
+  expectResultPositions(1);
+  expect(fetchMock.mock.calls[2][0]).toBe(fetchMock.mock.calls[1][0]);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
 });

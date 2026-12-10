@@ -583,3 +583,7 @@ Les 90 tests frontend, le typecheck et le build Turbopack Next.js 16.4.5 passent
 ### Phase 6.4 — Clôture documentaire du 9 décembre 2026
 
 L’utilisateur confirme sur sa VM Debian le build de production Next.js 16.4.5 avec Turbopack et la génération de 5 pages statiques, 90 tests Vitest réussis dans 5 fichiers, `npm run typecheck` réussi, `git diff --check` sans erreur et la présence du PNG de bannière. Codex a relu le diff complet et confirmé localement la présence de l’asset et le résultat de `git diff --check HEAD`. Les vérifications Safari, lecteur d’écran et trajet HTTP réel ne sont pas documentées dans ce retour. [Bilan final et périmètre du commit](codex-reports/phase-06.4.md#clôture-documentaire--9-décembre-2026).
+
+### Phase 7 — PR 1, tests de référence
+
+Vitest réussit avec **92 tests dans 5 fichiers**, pytest avec **145 tests**. Typecheck et build Turbopack Next.js 16.4.5 réussis. La recette Next.js → FastAPI vérifie santé 200, recherche simulée 200, rejet 422, `Cache-Control: no-store` et une réservation. Avec Chromium et le parcours clavier, le total est de trois réservations dans le compteur temporaire. La recette est hors Compose et toutes les réponses YouTube sont simulées. [Rapport et commandes](codex-reports/phase-07-audit.md#pr-1--tests-de-référence-avant-v0).

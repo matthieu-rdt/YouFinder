@@ -112,6 +112,24 @@ npm run dev
 
 Le proxy utilise par défaut `http://127.0.0.1:8000`. `BACKEND_INTERNAL_URL` change cette adresse côté serveur uniquement ; pour un build Next.js, définir cette variable dès la compilation.
 
+### Recette isolée du proxy et du clavier
+
+Après installation des dépendances verrouillées frontend et backend, lancer depuis la racine avec Node dans le PATH et le Python du venv backend.
+
+```bash
+backend/.venv/bin/python scripts/check-baseline-proxy.py
+```
+
+Le script construit Next.js en répertoire temporaire, démarre les deux services de recette sur loopback et vérifie le passage par le rewrite avec un transport YouTube simulé. Le compteur de recette est temporaire. Si les dépendances frontend sont installées ailleurs, passer leur dossier avec `--node-modules`.
+
+Pour tester aussi le comportement natif du clavier, utiliser Chromium et Playwright Core 1.65.0 installés hors du dépôt. `NODE_PATH` désigne le dossier qui contient le paquet `playwright-core`. `BASELINE_CHROMIUM` désigne le binaire Chromium. Le CLI Playwright Core peut installer sa version de Chromium si nécessaire.
+
+```bash
+NODE_PATH=/chemin/vers/outils/node_modules \
+BASELINE_CHROMIUM=/chemin/vers/chromium \
+backend/.venv/bin/python scripts/check-baseline-proxy.py --browser
+```
+
 ## Organisation
 
 - `backend/app/routes/videos.py` : validation HTTP, orchestration, réservation du quota.
