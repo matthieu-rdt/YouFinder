@@ -9,6 +9,7 @@ from app.errors import SearchError
 class Settings:
     api_key: str = field(repr=False)
     daily_limit: int = 20
+    allowed_search_origins: tuple[str, ...] = ("http://localhost:3000",)
     quota_path: Path = Path(__file__).resolve().parents[1] / ".state/search-quota.json"
 
 

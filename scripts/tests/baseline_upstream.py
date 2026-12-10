@@ -10,7 +10,13 @@ from app.main import app
 from app.routes.videos import get_http_client
 from app.youtube import BASE_URL
 
-settings = Settings(api_key="baseline-fixture", quota_path=Path(os.environ["BASELINE_QUOTA_PATH"]))
+def baseline_settings():
+    return Settings(
+        api_key="baseline-fixture",
+        quota_path=Path(os.environ["BASELINE_QUOTA_PATH"]),
+        allowed_search_origins=(Path(os.environ["BASELINE_ORIGIN_PATH"]).read_text(),),
+    )
+
 first_id = "baseline-a"
 second_id = "baseline-b"
 token = "baseline-next"
@@ -45,5 +51,5 @@ async def mocked_client():
         yield client
 
 
-app.dependency_overrides[get_settings] = lambda: settings
+app.dependency_overrides[get_settings] = baseline_settings
 app.dependency_overrides[get_http_client] = mocked_client

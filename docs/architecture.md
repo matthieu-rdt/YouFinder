@@ -148,3 +148,7 @@ La synthèse utilise le même `dl` à deux ou quatre colonnes selon la largeur. 
 L’accueil présente le formulaire, le consentement et une ligne sur le coût par page. Après recherche, la barre de résultats précède directement le tableau. Les composants de synthèse statistique ont été retirés. Les compteurs restent dans le contrat API et les valeurs de quota continuent d’alimenter les gardes de continuation. Les erreurs de requête et les limites applicables restent visibles.
 
 La notice de recherche non exhaustive décrit la région des résultats pour les technologies d’assistance. Elle reste également consultable dans les conditions d’utilisation. Le tri et la continuation gardent leurs descriptions accessibles. Une région de statut annonce le chargement et la disponibilité de la première page sans ajouter de hauteur après une réponse. La deuxième page conserve le mécanisme de focus de la version compacte.
+
+## Phase 7 — Admission des recherches à effet de bord
+
+La recherche passe par un POST JSON relatif. Le navigateur produit `Origin` et le rewrite Next transmet la requête à FastAPI. La route FastAPI vérifie une seule origine exacte dans sa configuration et applique le contrôle de média, de query string et de corps avant la réservation. La signature de continuation reste calculée sur les critères normalisés et le jeton. L’origine délimite le parcours navigateur. Le réseau local et le tunnel continuent à déterminer la population de clients directs.

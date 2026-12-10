@@ -11,7 +11,7 @@ from app.errors import SearchError
 
 def test_missing_key_does_not_contact_google_or_count(api):
     api.settings = replace(api.settings, api_key="")
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "youtube_not_configured"
     assert api.calls == []
@@ -21,7 +21,7 @@ def test_missing_key_does_not_contact_google_or_count(api):
 
 def test_empty_results_without_automatic_pagination(api):
     api.handler = lambda request: httpx.Response(200, json={"items": [], "nextPageToken": "ignored"})
-    response = api.get({"q": " python "})
+    response = api.search({"q": " python "})
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["items"] == []
@@ -46,7 +46,7 @@ def test_empty_results_without_automatic_pagination(api):
     {"q": "python", "max_results": 50},
 ])
 def test_invalid_parameters_do_not_consume_quota(api, params):
-    response = api.get(params)
+    response = api.search(params)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_parameters"
     assert not api.calls
@@ -54,7 +54,7 @@ def test_invalid_parameters_do_not_consume_quota(api, params):
 
 
 def test_dates_are_forwarded_in_utc(api):
-    response = api.get({"q": "python", "published_after": "2026-01-01T01:00:00+01:00", "published_before": "2026-01-03T01:00:00+01:00"})
+    response = api.search({"q": "python", "published_after": "2026-01-01T01:00:00+01:00", "published_before": "2026-01-03T01:00:00+01:00"})
     assert response.status_code == 200
     assert api.calls[0].url.params["publishedAfter"] == "2026-01-01T00:00:00Z"
     assert api.calls[0].url.params["publishedBefore"] == "2026-01-03T00:00:00Z"
@@ -73,7 +73,7 @@ def test_dates_are_forwarded_in_utc(api):
 def test_google_errors_are_sanitized_and_not_retried(api, caplog, status, reason, expected, code):
     caplog.set_level(logging.DEBUG)
     api.handler = lambda request: httpx.Response(status, json={"error": {"message": api.settings.api_key, "errors": [{"reason": reason}]}})
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == expected
     assert response.json()["error"]["code"] == code
     assert len(api.calls) == 1
@@ -89,7 +89,7 @@ def test_network_failures_without_retry(api, caplog, exception, expected, code):
     def handler(request):
         raise exception(api.settings.api_key, request=request)
     api.handler = handler
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == expected
     assert response.json()["error"]["code"] == code
     assert len(api.calls) == 1
@@ -99,15 +99,15 @@ def test_network_failures_without_retry(api, caplog, exception, expected, code):
 @pytest.mark.parametrize("body", ["not-json", "{}", '{"items":null}'])
 def test_malformed_google_response(api, body):
     api.handler = lambda request: httpx.Response(200, text=body)
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "youtube_invalid_response"
 
 
 def test_internal_limit_blocks_twenty_first_attempt(api):
     for _ in range(20):
-        assert api.get({"q": "python"}).status_code == 200
-    response = api.get({"q": "python"})
+        assert api.search({"q": "python"}).status_code == 200
+    response = api.search({"q": "python"})
     assert response.status_code == 429
     assert response.json()["error"]["code"] == "daily_limit_reached"
     assert len(api.calls) == 20
@@ -115,16 +115,16 @@ def test_internal_limit_blocks_twenty_first_attempt(api):
 
 def test_configurable_limit_and_disabled_search(api):
     api.settings = replace(api.settings, daily_limit=1)
-    assert api.get({"q": "python"}).json()["searches_remaining"] == 0
-    assert api.get({"q": "python"}).status_code == 429
+    assert api.search({"q": "python"}).json()["searches_remaining"] == 0
+    assert api.search({"q": "python"}).status_code == 429
     api.settings = replace(api.settings, daily_limit=0)
-    assert api.get({"q": "python"}).status_code == 429
+    assert api.search({"q": "python"}).status_code == 429
     assert len(api.calls) == 1
 
 
 def test_corrupt_quota_fails_closed(api):
     api.settings.quota_path.write_text("broken")
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "quota_storage_unavailable"
     assert not api.calls
@@ -158,7 +158,7 @@ def test_real_client_configuration_keeps_key_out_of_urls_logs_and_openapi(api, m
         return await mock_transport.handle_async_request(request)
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
-    response = api.get({"q": "python"})
+    response = api.search({"q": "python"})
     assert response.status_code == 200
     assert len(requests) == 1
     assert requests[0].headers["X-Goog-Api-Key"] == api.settings.api_key
@@ -177,14 +177,14 @@ def test_invalid_limit_configuration(monkeypatch, value):
 @pytest.mark.parametrize("name", ["min_views", "max_subscribers", "min_duration_minutes"])
 @pytest.mark.parametrize("value", ["-1", "1.5", "1.0", "bad", "", "1e3"])
 def test_invalid_filters_do_not_consume_quota(api, name, value):
-    response = api.get({"q": "test", name: value})
+    response = api.search({"q": "test", name: value})
     assert response.status_code == 422
     assert not api.calls
     assert not api.settings.quota_path.exists()
 
 
 def test_equal_exclusive_bounds_rejected_without_quota(api):
-    response = api.get({"q": "test", "published_after": "2026-06-01T00:00:00Z", "published_before": "2026-06-01T02:00:00+02:00"})
+    response = api.search({"q": "test", "published_after": "2026-06-01T00:00:00Z", "published_before": "2026-06-01T02:00:00+02:00"})
     assert response.status_code == 422
     assert not api.calls
     assert not api.settings.quota_path.exists()

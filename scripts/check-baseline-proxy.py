@@ -13,8 +13,7 @@ import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENER = build_opener(ProxyHandler({}))
@@ -38,9 +37,13 @@ def process(command, *, cwd, env, log, pass_fds=()):
                     child.wait()
 
 
-def get(base, path):
+def request(base, path, *, payload=None, origin=None):
+    headers = {"Content-Type": "application/json"} if payload is not None else {}
+    if origin is not None:
+        headers["Origin"] = origin
+    data = json.dumps(payload).encode() if payload is not None else None
     try:
-        response = OPENER.open(base + path, timeout=5)
+        response = OPENER.open(Request(base + path, data=data, headers=headers), timeout=5)
     except HTTPError as error:
         response = error
     with response:
@@ -56,7 +59,7 @@ def wait_until_ready(child, log, url=None):
                 url = f"http://127.0.0.1:{match[1]}"
         if url:
             try:
-                if get(url, "/api/health")[::2] == (200, {"status": "ok"}):
+                if request(url, "/api/health")[::2] == (200, {"status": "ok"}):
                     return url
             except (URLError, TimeoutError, ValueError):
                 pass
@@ -75,17 +78,22 @@ def copy_frontend(target, node_modules):
 
 
 def check_proxy(url, quota):
-    assert get(url, "/api/health")[::2] == (200, {"status": "ok"})
-    status, cache, body = get(url, "/api/videos/search")
+    assert request(url, "/api/health")[::2] == (200, {"status": "ok"})
+    path = "/api/videos/search"
+    assert request(url, path)[:2] == (405, "no-store")
+    for origin in (None, "https://external.test"):
+        status, cache, body = request(url, path, payload={"q": "baseline"}, origin=origin)
+        assert (status, cache, body["error"]["code"]) == (403, "no-store", "search_origin_forbidden")
+    status, cache, body = request(url, path, payload={}, origin=url)
     assert (status, cache, body["error"]["code"]) == (422, "no-store", "invalid_parameters")
     assert not quota.exists()
 
-    status, cache, body = get(url, "/api/videos/search?" + urlencode({"q": "baseline"}))
+    status, cache, body = request(url, path, payload={"q": "baseline"}, origin=url)
     assert (status, cache, body["page_number"], body["searches_remaining"]) == (200, "no-store", 1, 19)
     assert [video["id"] for video in body["items"]] == ["baseline-a"]
     assert body["next_page_token"] and body["next_page_signature"]
     assert json.loads(quota.read_text())["count"] == 1
-    print("Proxy : santé 200, rejet 422, recherche simulée 200, no-store et 1 réservation.")
+    print("Proxy : santé 200, POST simulé 200, refus 403/405/422, no-store et 1 réservation.")
 
 
 def run(work, node_modules, browser):
@@ -93,7 +101,7 @@ def run(work, node_modules, browser):
     quota = work / "quota.json"
     copy_frontend(frontend, node_modules)
     backend_env = {**os.environ, "PYTHONPATH": os.pathsep.join(map(str, (ROOT / "backend", ROOT / "scripts/tests"))),
-                   "PYTHONDONTWRITEBYTECODE": "1", "BASELINE_QUOTA_PATH": str(quota)}
+                   "PYTHONDONTWRITEBYTECODE": "1", "BASELINE_QUOTA_PATH": str(quota), "BASELINE_ORIGIN_PATH": str(work / "origin")}
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         backend_url = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -116,6 +124,7 @@ def run(work, node_modules, browser):
                 cwd=frontend, env=env, log=next_log,
             ) as next_server:
                 url = wait_until_ready(next_server, next_log)
+                (work / "origin").write_text(url)
                 check_proxy(url, quota)
                 if browser:
                     subprocess.run(["node", str(ROOT / "scripts/tests/baseline_browser.cjs"), url],

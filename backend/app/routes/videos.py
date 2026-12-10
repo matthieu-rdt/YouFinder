@@ -4,7 +4,7 @@ import json
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings, get_settings
@@ -35,9 +35,20 @@ def continuation_signature(params: SearchParams, token: str, key: str) -> str:
     return hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 
-@router.get("/search", response_model=SearchResponse)
+def require_search_origin(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> None:
+    origins = request.headers.getlist("origin")
+    if len(origins) != 1 or origins[0] not in settings.allowed_search_origins:
+        raise SearchError(403, "search_origin_forbidden", "Origine de recherche non autorisée.")
+    media_types = request.headers.getlist("content-type")
+    if len(media_types) != 1 or media_types[0].partition(";")[0].strip().lower() != "application/json":
+        raise SearchError(415, "unsupported_media_type", "La recherche attend un corps JSON.")
+    if request.url.query:
+        raise SearchError(422, "invalid_parameters", "Les critères doivent être fournis dans le corps JSON.")
+
+
+@router.post("/search", response_model=SearchResponse, dependencies=[Depends(require_search_origin)])
 async def search_videos(
-    params: Annotated[SearchParams, Query()],
+    params: SearchParams,
     settings: Annotated[Settings, Depends(get_settings)],
     client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> SearchResponse:
